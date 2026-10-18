@@ -1,73 +1,90 @@
 <template>
-    <container>
-        <div class="row">
-            <div class="row">Hello, {{ user.name }}!</div>
-            <div class="row">
-                <div class="buzzer">
-                    <svg>
-                        <circle @click="buzz" cx="50%" cy="50%" r="125" :stroke="timer.colour" stroke-width="16" fill="white" />
-                    </svg>
-                </div>
-            </div>
-        </div>
-        <answering />
-        <team v-for="(team, key) in game.teams" :key="key" v-bind="team"></team>
-    </container>
+  <container>
+    <div class="row">
+      <div class="row">
+        Hello, {{ state.user.name }}!
+      </div>
+      <div class="row">
+        <button type="button" class="buzzer" :disabled="!buzzable" aria-label="Buzz" @click="press">
+          <svg>
+            <circle cx="50%" cy="50%" r="125" :stroke="colour" stroke-width="16" fill="white" />
+          </svg>
+        </button>
+      </div>
+    </div>
+    <answering />
+    <team-list
+      v-for="(team, key) in state.game.teams"
+      :key="key"
+      :team="team"
+      :open="key === state.user.team"
+    />
+    <button type="button" class="link" @click="quit">
+      Leave game
+    </button>
+  </container>
 </template>
 
-<script>
-import Container from '@/layouts/Container'
-import store from '@/store'
-import { freeze } from '@/socket'
-import TeamList from '@/components/TeamList'
-import Answering from '@/components/Answering'
+<script setup>
+import { computed, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import Container from '@/layouts/Container.vue'
+import Answering from '@/components/Answering.vue'
+import TeamList from '@/components/TeamList.vue'
+import { buzz, leave } from '@/socket'
+import { state, canBuzz, isAnswering } from '@/store'
 
-export default {
-  name: 'Game',
-  data () {
-    return {
-      user: store.state.user,
-      game: store.state.game,
-      timer: store.state.timer
-    }
-  },
+const colours = {
+  waiting: '#FFCD6B',
+  open: '#4EBBB7',
+  answering: '#7962C9'
+}
 
-  created () {
-    if (this.user.visitedLobby !== true) {
-      this.$router.replace('/')
-    }
-  },
+const router = useRouter()
 
-  components: {
-    container: Container,
-    team: TeamList,
-    answering: Answering
-  },
-  methods: {
-    buzz () {
-      if (!this.timer.disabled) {
-        freeze(this.user.team, this.user.name)
-      }
-    }
+const buzzable = computed(() => canBuzz())
+
+const colour = computed(() => {
+  if (isAnswering()) return colours.answering
+  if (buzzable.value) return colours.open
+  return colours.waiting
+})
+
+// Return to the lobby if the player is removed from the game
+watch(() => state.user.joined, (joined) => {
+  if (!joined) {
+    router.replace('/')
   }
+})
+
+function press () {
+  // Another player may have buzzed first. Ignore the error, since the next
+  // snapshot shows who won.
+  buzz().catch(() => {})
+}
+
+function quit () {
+  leave().catch(() => {})
 }
 </script>
 
 <style>
 .buzzer {
-    position: relative;
+  position: relative;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.buzzer:disabled {
+  cursor: default;
 }
 
 .buzzer svg {
-    position: relative;
-
-    width: 100%;
-    height: 20rem;
-}
-
-.buzzer .timer {
-    position: absolute;
-    top: 25%;
-    width: 100%;
+  position: relative;
+  width: 100%;
+  height: 20rem;
 }
 </style>

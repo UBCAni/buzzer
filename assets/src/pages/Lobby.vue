@@ -1,66 +1,71 @@
 <template>
-    <container :show=true>
-        <div v-if="this.error" class="red-text">{{ error }}</div>
-        <div class="row">
-            <form class="col s12">
-                <div class="row">
-                    <div class="input-field col s12">
-                        <input id="user" type="text" v-model="user.name" />
-                        <label class="{ active: user.name }" for="user">Username (required)</label>
-                    </div>
-                </div>
-                <div class="row">
-                    <div class="input-field col s12">
-                        <select v-model="user.team">
-                            <option value="" disabled selected>Choose your team</option>
-                            <option v-for="(team, key) in game.teams" :key="key" :value="key">{{key}} ({{ team.players.length }} players)</option>
-                        </select>
-                        <label>Team</label>
-                    </div>
-                </div>
-            </form>
-        </div>
-        <div class="row">
-            <a class="waves-effect waves-light btn-large" @click="addToGame" :disabled="user.name === '' || user.team === ''">Join Game</a>
-            <a class="waves-effect waves-light btn-large" @click="() => this.$router.push('admin')">Host Game</a>
-        </div>
-    </container>
+  <container :show="true">
+    <div v-if="error" class="row red-text" role="alert">
+      {{ error }}
+    </div>
+    <form class="row" @submit.prevent="join">
+      <div class="field">
+        <label for="user">Username (required)</label>
+        <input id="user" v-model="name" type="text" maxlength="32" autocomplete="nickname">
+      </div>
+      <div class="field">
+        <label for="team">Team</label>
+        <select id="team" v-model="team">
+          <option value="" disabled>
+            Choose your team
+          </option>
+          <option v-for="(t, key) in state.game.teams" :key="key" :value="key">
+            {{ key }} ({{ t.players.length }} players)
+          </option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-large" :disabled="!ready">
+        Join Game
+      </button>
+      <router-link to="/admin" class="btn btn-large">
+        Host Game
+      </router-link>
+    </form>
+  </container>
 </template>
 
-<script>
-import M from 'M'
-import { addPlayer } from '@/socket'
-import store from '@/store'
-import Container from '@/layouts/Container'
+<script setup>
+import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import Container from '@/layouts/Container.vue'
+import { describe } from '@/messages'
+import { join as joinTeam } from '@/socket'
+import { state } from '@/store'
 
-export default {
-  name: 'Lobby',
-  data () {
-    return {
-      user: store.state.user,
-      game: store.state.game,
-      error: ''
-    }
-  },
+const router = useRouter()
 
-  mounted () {
-    M.FormSelect.init(document.querySelectorAll('select'), {})
-  },
+const name = ref(state.user.name)
+const team = ref('')
+const pending = ref(false)
+const error = ref(state.removed ? describe(state.removed) : '')
 
-  methods: {
-    addToGame () {
-      if (Object.values(this.game.teams).some((team) => team.players.includes(this.user.name))) {
-        this.error = 'This name is already in use.'
-      } else {
-        this.user.visitedLobby = true
-        addPlayer(this.user.team, this.user.name)
-        this.$router.replace('game')
-      }
-    }
-  },
+const ready = computed(() => !pending.value && name.value.trim() !== '' && team.value in state.game.teams)
 
-  components: {
-    container: Container
+// Clear the selection if the chosen team is removed
+watch(() => state.game.teams, (teams) => {
+  if (!(team.value in teams)) {
+    team.value = ''
+  }
+})
+
+async function join () {
+  if (!ready.value) return
+
+  pending.value = true
+  error.value = ''
+
+  try {
+    await joinTeam(team.value, name.value.trim())
+    await router.replace('/game')
+  } catch (reason) {
+    error.value = describe(reason)
+  } finally {
+    pending.value = false
   }
 }
 </script>

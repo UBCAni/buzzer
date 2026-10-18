@@ -1,46 +1,66 @@
 <template>
-  <countdown v-if="timer.countdown !== null" tag="p" :time="15000" :interval="1000" :leading-zero="false" :auto-start="false" ref="countdown">
-      <template slot-scope="props">
-          <span class="seconds">{{ props.seconds }}</span>
-      </template>
-  </countdown>
+  <p class="seconds">{{ seconds }}</p>
 </template>
 
-<script>
-import VueCountdown from '@xkeshi/vue-countdown'
-import store from '@/store'
-export default {
-  name: 'Timer',
-  data () {
-    return {
-      timer: store.state.timer
-    }
-  },
-  components: {
-    countdown: VueCountdown
-  },
+<script setup>
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { state } from '@/store'
 
-  watch: {
-    'timer.countdown' (value, oldValue) {
-      if (value === null) {
-        this.$nextTick(() => {
-          this.timer.countdown = false
-        })
-      } else if (value !== oldValue && this.$refs.countdown !== undefined) {
-        // if beginning countdown
-        if (value) {
-          this.$refs.countdown.start()
-        } else {
-          this.$refs.countdown.pause()
-        }
-      }
-    }
+const props = defineProps({
+  duration: { type: Number, default: 15000 }
+})
+
+// The countdown runs while buzzing is open. It pauses while someone answers
+// and resets for the next question.
+const remaining = ref(props.duration)
+const seconds = computed(() => Math.ceil(remaining.value / 1000))
+
+let deadline = null
+let interval = null
+
+function tick () {
+  remaining.value = Math.max(0, deadline - Date.now())
+  if (remaining.value === 0) {
+    stop()
   }
 }
+
+function start () {
+  if (interval === null && remaining.value > 0) {
+    deadline = Date.now() + remaining.value
+    interval = setInterval(tick, 100)
+  }
+}
+
+function stop () {
+  clearInterval(interval)
+  interval = null
+}
+
+function pause () {
+  if (interval !== null) {
+    tick()
+    stop()
+  }
+}
+
+watch(() => state.game.status, (status) => {
+  if (status === 'open') {
+    start()
+  } else if (status === 'answering') {
+    pause()
+  } else {
+    stop()
+    remaining.value = props.duration
+  }
+}, { immediate: true })
+
+onBeforeUnmount(stop)
 </script>
 
 <style>
-  .seconds {
-    font-size: 5rem;
-  }
+.seconds {
+  font-size: 5rem;
+  margin: 0;
+}
 </style>

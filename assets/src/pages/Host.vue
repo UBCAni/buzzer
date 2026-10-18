@@ -1,87 +1,89 @@
 <template>
-    <container>
-      <div class="row">
-        <timer class="timer"/>
-      </div>
-      <answering />
-      <div class="row">
-        <a @click="unfreeze" class="waves-effect waves-light btn">Unfreeze</a>
-        <a @click="resetQuestion" class="waves-effect waves-light btn">Reset Timer</a>
-        <a @click="resetGame" class="waves-effect waves-light btn">Reset Game</a>
-      </div>
-      <div v-for="(team, key) in game.teams" :key="key">
-        <team :admin="true" v-bind="team"></team>
-        <a @click="() => giveScore(key, 1)" class="waves-effect waves-light btn">+1</a>
-        <a @click="() => giveScore(key, -1)" class="waves-effect waves-light btn">-1</a>
-        <a @click="() => removeTeam(key)" class="waves-effect waves-light btn red">Delete</a>
-      </div>
-      <form action="#" class="row">
-        <div class="file-field input-field">
-          <div class="waves-effect waves-light btn" @click="addTeam" :disabled="team === '' || game.teams[team]">
-            <span>Add</span>
-          </div>
-          <div class="file-path-wrapper">
-            <input id="team" type="text" v-model="team" />
-          </div>
-        </div>
-      </form>
-    </container>
+  <container>
+    <div class="row">
+      <timer />
+    </div>
+    <answering />
+    <div v-if="error" class="row red-text" role="alert">
+      {{ error }}
+    </div>
+    <div class="row">
+      <button type="button" class="btn" @click="run(open)">
+        Unfreeze
+      </button>
+      <button type="button" class="btn" @click="run(resetQuestion)">
+        Reset Timer
+      </button>
+      <button type="button" class="btn" @click="confirmResetGame">
+        Reset Game
+      </button>
+    </div>
+    <div v-for="(team, key) in state.game.teams" :key="key">
+      <team-list :team="team" :admin="true" @kick="(player) => run(() => kick(player))" />
+      <button type="button" class="btn" @click="run(() => changeScore(key, 1))">
+        +1
+      </button>
+      <button type="button" class="btn" @click="run(() => changeScore(key, -1))">
+        -1
+      </button>
+      <button type="button" class="btn red" @click="confirmRemoveTeam(key)">
+        Delete
+      </button>
+    </div>
+    <form class="row field" @submit.prevent="createTeam">
+      <label for="team">New team</label>
+      <input id="team" v-model="team" type="text" maxlength="32">
+      <button type="submit" class="btn" :disabled="!canAdd">
+        Add
+      </button>
+    </form>
+  </container>
 </template>
 
-<script>
-import Container from '@/layouts/Container'
-import Timer from '@/components/Timer'
-import Answering from '@/components/Answering'
-import TeamList from '@/components/TeamList'
+<script setup>
+import { computed, ref } from 'vue'
+import Container from '@/layouts/Container.vue'
+import Timer from '@/components/Timer.vue'
+import Answering from '@/components/Answering.vue'
+import TeamList from '@/components/TeamList.vue'
+import { describe } from '@/messages'
+import { addTeam, changeScore, kick, open, removeTeam, resetGame, resetQuestion } from '@/socket'
+import { state } from '@/store'
 
-import store from '@/store'
-import * as socket from '@/socket'
+const team = ref('')
+const error = ref('')
 
-export default {
-  name: 'Host',
-  data () {
-    return {
-      game: store.state.game,
-      timer: store.state.timer,
-      team: ''
-    }
-  },
-  components: {
-    container: Container,
-    timer: Timer,
-    answering: Answering,
-    team: TeamList
-  },
+const canAdd = computed(() => {
+  const name = team.value.trim()
+  return name !== '' && !(name in state.game.teams)
+})
 
-  methods: {
-    unfreeze () {
-      socket.unfreeze()
-    },
-
-    resetQuestion () {
-      socket.resetQuestion()
-    },
-
-    resetGame () {
-      if (confirm('Reset score?')) {
-        socket.resetGame()
-      }
-    },
-
-    giveScore (team, points) {
-      socket.changeScore(team, points)
-    },
-
-    addTeam () {
-      socket.addTeam(this.team)
-      this.team = ''
-    },
-
-    removeTeam (team) {
-      if (confirm('Remove this team?')) {
-        socket.removeTeam(team)
-      }
-    }
+async function run (action) {
+  error.value = ''
+  try {
+    await action()
+  } catch (reason) {
+    error.value = describe(reason)
   }
+}
+
+function confirmResetGame () {
+  if (window.confirm('Reset score?')) {
+    run(resetGame)
+  }
+}
+
+function confirmRemoveTeam (name) {
+  if (window.confirm('Remove this team?')) {
+    run(() => removeTeam(name))
+  }
+}
+
+async function createTeam () {
+  if (!canAdd.value) return
+
+  const name = team.value.trim()
+  team.value = ''
+  await run(() => addTeam(name))
 }
 </script>

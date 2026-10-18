@@ -1,61 +1,72 @@
-import * as Phoenix from 'phoenix'
-import store from './store'
+import { Socket } from 'phoenix'
+import { state, applyState, joinGame, leaveGame } from './store'
 
-const socket = new Phoenix.Socket(process.env.NODE_ENV === 'production'
-  ? 'wss://buzzer.moso.moe/socket'
-  : 'ws://localhost:4000/socket')
+let channel = null
 
-socket.connect()
+/**
+ * Connects to the game and resolves once the first snapshot has arrived.
+ */
+export function connect (socket = new Socket('/socket')) {
+  socket.connect()
 
-export const channel = socket.channel('game:default')
+  // Params are read again on every rejoin. A player who reconnects or
+  // refreshes the page goes back on their team.
+  channel = socket.channel('game:default', () => {
+    const { team, name, token, joined } = state.user
+    return joined ? { team, name, token } : {}
+  })
 
-export function init (func) {
-  channel.on('disconnected', ({ team, name }) => store.removePlayer(team, name))
-  channel.on('add:team', ({ team }) => store.addTeam(team))
-  channel.on('remove:team', ({ team }) => store.removeTeam(team))
-  channel.on('add:player', ({ team, name }) => store.addPlayer(team, name))
-  channel.on('change:score', ({ team, points }) => store.adjustScore(team, points))
-  channel.on('freeze', ({ team, name }) => store.freeze(team, name))
-  channel.on('unfreeze', () => store.unfreeze())
-  channel.on('reset:question', () => store.resetQuestion())
-  channel.on('reset:game', () => store.resetGame())
-  channel.on('state', func)
+  channel.on('state', applyState)
 
-  channel.join()
+  return new Promise((resolve, reject) => {
+    channel.join()
+      .receive('ok', (reply) => {
+        if (reply.error) {
+          leaveGame(reply.error)
+        }
+        applyState(reply.state)
+        resolve(reply.state)
+      })
+      .receive('error', reject)
+      .receive('timeout', () => reject(new Error('timeout')))
+  })
 }
 
-export function addPlayer (team, name) {
-  return channel.push('add:player', { team, name })
+/**
+ * Sends a request to the game.
+ *
+ * Resolves with the new state and applies it without waiting for the
+ * broadcast. Rejects with the reason the server gave.
+ */
+export function push (event, payload = {}) {
+  return new Promise((resolve, reject) => {
+    channel.push(event, payload)
+      .receive('ok', (reply) => {
+        applyState(reply.state)
+        resolve(reply.state)
+      })
+      .receive('error', (reply) => reject(new Error(reply.reason)))
+      .receive('timeout', () => reject(new Error('timeout')))
+  })
 }
 
-export function changeScore (team, points) {
-  return channel.push('change:score', { team, points })
+export async function join (team, name) {
+  const token = crypto.randomUUID()
+  const game = await push('join:team', { team, name, token })
+  joinGame(team, name, token)
+  return game
 }
 
-export function freeze (team, name) {
-  return channel.push('freeze', { team, name })
+export async function leave () {
+  leaveGame()
+  return push('leave')
 }
 
-export function unfreeze () {
-  return channel.push('unfreeze')
-}
-
-export function resetQuestion () {
-  return channel.push('reset:question')
-}
-
-export function resetGame () {
-  return channel.push('reset:game')
-}
-
-export function removePlayer (team, name) {
-  return channel.push('remove:player', { team, name })
-}
-
-export function addTeam (team) {
-  return channel.push('add:team', { team })
-}
-
-export function removeTeam (team) {
-  return channel.push('remove:team', { team })
-}
+export const buzz = () => push('buzz')
+export const open = () => push('open')
+export const resetQuestion = () => push('reset:question')
+export const resetGame = () => push('reset:game')
+export const changeScore = (team, points) => push('change:score', { team, points })
+export const kick = (name) => push('kick', { name })
+export const addTeam = (team) => push('add:team', { team })
+export const removeTeam = (team) => push('remove:team', { team })

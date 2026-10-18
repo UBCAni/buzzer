@@ -1,94 +1,119 @@
-import Vue from 'vue'
+import { reactive } from 'vue'
 
-export default {
-  state: {
-    timer: {
-      countdown: false,
-      disabled: true,
-      colour: '#FFCD6B'
-    },
+const STORAGE_KEY = 'reach:user'
 
-    answering: {
-      name: null
-    },
+/**
+ * Client-side state. `game` is always a snapshot from the server. The client
+ * never edits it.
+ */
+export const state = reactive({
+  game: emptyGame(),
+  user: loadUser(),
+  // Why the player was last removed from the game, if they were
+  removed: null
+})
 
-    user: { team: '', name: '' },
+function emptyGame () {
+  return { id: null, version: -1, status: 'closed', answering: null, teams: {} }
+}
 
-    game: {}
-  },
+function blankUser () {
+  return { team: '', name: '', token: '', joined: false }
+}
 
-  init (game) {
-    this.state.game.teams = game
-  },
-
-  addPlayer (team, player) {
-    this.state.game.teams[team].players.push(player)
-  },
-
-  removePlayer (team, player) {
-    const players = this.state.game.teams[team].players
-
-    players.splice(players.indexOf(player), 1)
-
-    if (player === this.state.user.name) {
-      window.location = '/'
+// Identity is kept per tab so a refresh can rejoin as the same player.
+function loadUser () {
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY))
+    if (saved && saved.name && saved.team && saved.token) {
+      return { ...blankUser(), ...saved, joined: true }
     }
-  },
+  } catch {}
 
-  addTeam (team) {
-    Vue.set(this.state.game.teams, team, { name: team, players: [], score: 0, buzzed: false })
-  },
+  return blankUser()
+}
 
-  removeTeam (team) {
-    Vue.delete(this.state.game.teams, team)
-    if (this.state.user.team === team) {
-      window.location = '/'
-    }
-  },
-
-  adjustScore (team, score) {
-    this.state.game.teams[team].score = score
-  },
-
-  freeze (team, answering) {
-    this.state.timer.disabled = true
-    this.state.timer.countdown = false
-    this.state.answering.name = `[${team}] ${answering}`
-    this.state.game.teams[team].buzzed = true
-
-    if (answering === this.state.user.name) {
-      this.state.timer.colour = '#7962C9'
-      if (navigator.vibrate) {
-        navigator.vibrate(500)
-      }
+function saveUser () {
+  try {
+    if (state.user.joined) {
+      const { team, name, token } = state.user
+      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ team, name, token }))
     } else {
-      this.state.timer.colour = '#FFCD6B'
+      window.sessionStorage.removeItem(STORAGE_KEY)
     }
-  },
+  } catch {}
+}
 
-  unfreeze () {
-    this.state.answering.name = null
-    this.state.timer.countdown = true
-    this.state.timer.disabled = false
-    this.state.timer.colour = '#4EBBB7'
-  },
+export function reset () {
+  state.game = emptyGame()
+  state.user = loadUser()
+  state.removed = null
+}
 
-  resetQuestion () {
-    this.state.answering.name = null
-    this.state.timer.countdown = null
-    this.state.timer.disabled = true
-    this.state.timer.colour = '#FFCD6B'
-
-    for (const value of Object.values(this.state.game.teams)) {
-      value.buzzed = false
-    }
-  },
-
-  resetGame () {
-    for (const value of Object.values(this.state.game.teams)) {
-      value.score = 0
-    }
-
-    this.resetQuestion()
+/**
+ * Applies a snapshot from the server.
+ *
+ * Snapshots can arrive out of order, because a reply and a broadcast can race.
+ * Snapshots older than the current one are ignored. A different game id means
+ * the server restarted and the versions started over.
+ *
+ * Returns whether the snapshot was applied.
+ */
+export function applyState (game) {
+  if (game.id === state.game.id && game.version <= state.game.version) {
+    return false
   }
+
+  const previous = state.game
+  state.game = game
+
+  if (state.user.joined && !teamOf(state.user.name)) {
+    leaveGame(game.teams[state.user.team] ? 'kicked' : 'team_removed')
+  }
+
+  if (isAnswering(game) && !isAnswering(previous) && navigator.vibrate) {
+    navigator.vibrate(500)
+  }
+
+  return true
+}
+
+/**
+ * Records that the user has joined the game as a player.
+ */
+export function joinGame (team, name, token) {
+  state.user = { team, name, token, joined: true }
+  state.removed = null
+  saveUser()
+}
+
+/**
+ * Forgets the user's player, optionally recording why.
+ */
+export function leaveGame (reason = null) {
+  state.user = { ...state.user, token: '', joined: false }
+  state.removed = reason
+  saveUser()
+}
+
+/**
+ * Finds the team a player is on.
+ */
+export function teamOf (name, game = state.game) {
+  return Object.values(game.teams).find((team) => team.players.includes(name))
+}
+
+/**
+ * Whether the current user is the one answering in the given snapshot.
+ */
+export function isAnswering (game = state.game) {
+  return state.user.joined && game.answering !== null && game.answering.name === state.user.name
+}
+
+/**
+ * Whether the current user may buzz right now.
+ */
+export function canBuzz (game = state.game) {
+  const team = game.teams[state.user.team]
+  return state.user.joined && game.status === 'open' && team !== undefined && !team.buzzed
 }
