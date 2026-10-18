@@ -1,18 +1,17 @@
 defmodule Reach.Application do
+  @moduledoc false
+
   use Application
 
   # See https://hexdocs.pm/elixir/Application.html
   # for more information on OTP Applications
+  @impl true
   def start(_type, _args) do
-    import Supervisor.Spec
-
-    # Define workers and child supervisors to be supervised
     children = [
-      # Start the endpoint when the application starts
-      supervisor(ReachWeb.Endpoint, []),
-      supervisor(Reach.Game, [])
-      # Start your own worker by calling: Reach.Worker.start_link(arg1, arg2, arg3)
-      # worker(Reach.Worker, [arg1, arg2, arg3]),
+      {Phoenix.PubSub, name: Reach.PubSub},
+      {Reach.Game, pubsub: Reach.PubSub},
+      # Start the endpoint last so the game exists before clients connect
+      ReachWeb.Endpoint
     ]
 
     # See https://hexdocs.pm/elixir/Supervisor.html
@@ -23,6 +22,7 @@ defmodule Reach.Application do
 
   # Tell Phoenix to update the endpoint configuration
   # whenever the application is updated.
+  @impl true
   def config_change(changed, _new, removed) do
     ReachWeb.Endpoint.config_change(changed, removed)
     :ok

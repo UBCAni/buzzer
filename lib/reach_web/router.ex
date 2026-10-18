@@ -1,11 +1,14 @@
 defmodule ReachWeb.Router do
   use ReachWeb, :router
 
-  pipeline :api do
-    plug :accepts, ["json"]
+  pipeline :browser do
+    plug :accepts, ["html"]
+    plug :put_secure_browser_headers
   end
 
-  scope "/api", ReachWeb do
-    pipe_through :api
+  scope "/", ReachWeb do
+    pipe_through :browser
+
+    get "/", PageController, :index
   end
 end

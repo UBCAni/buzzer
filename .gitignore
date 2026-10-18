@@ -27,3 +27,6 @@ npm-debug.log
 /config/*.secret.exs
 
 .elixir_ls
+
+# Coverage reports
+/cover
