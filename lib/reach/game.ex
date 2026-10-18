@@ -12,7 +12,8 @@ defmodule Reach.Game do
   After each successful change, the new state is broadcast as
   `{:game_state, view}` on the configured PubSub topic. Each view has a
   `version` that goes up with every change. Clients use it to discard stale
-  snapshots.
+  snapshots. Each view also has an `id`. It changes when the game restarts,
+  because versions start over from zero.
   """
 
   use GenServer
@@ -24,6 +25,7 @@ defmodule Reach.Game do
 
   @type phase :: :closed | :open | {:answering, String.t(), String.t()}
   @type view :: %{
+          id: String.t(),
           version: non_neg_integer,
           status: String.t(),
           answering: nil | %{team: String.t(), name: String.t()},
@@ -40,7 +42,8 @@ defmodule Reach.Game do
           | :not_open
           | :already_buzzed
 
-  defstruct teams: %{},
+  defstruct id: nil,
+            teams: %{},
             phase: :closed,
             version: 0,
             players: %{},
@@ -157,6 +160,7 @@ defmodule Reach.Game do
 
     {:ok,
      %__MODULE__{
+       id: 9 |> :crypto.strong_rand_bytes() |> Base.url_encode64(),
        teams: teams,
        pubsub: Keyword.get(opts, :pubsub),
        topic: Keyword.get(opts, :topic, topic())
@@ -306,6 +310,7 @@ defmodule Reach.Game do
       end
 
     %{
+      id: game.id,
       version: game.version,
       status: status,
       answering: answering,

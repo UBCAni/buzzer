@@ -44,7 +44,11 @@ defmodule Reach.GameTest do
 
   describe "state/1" do
     test "describes a fresh game", %{game: game} do
-      assert Game.state(game) == %{
+      assert %{id: id} = state = Game.state(game)
+      assert is_binary(id)
+
+      assert state == %{
+               id: id,
                version: 0,
                status: "closed",
                answering: nil,
@@ -69,6 +73,11 @@ defmodule Reach.GameTest do
     test "does not publish failed changes", %{game: game} do
       assert {:error, :no_such_team} = Game.change_score(game, "green", 1)
       refute_receive {:game_state, _}
+    end
+
+    test "each game has its own id", %{game: game} do
+      other = start_supervised!({Game, name: nil}, id: :other)
+      assert Game.state(game).id != Game.state(other).id
     end
 
     test "works without a pubsub server" do
